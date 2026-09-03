@@ -1,0 +1,14 @@
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+
+# Runtime data
+data/
+
+# OS and editor files
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*~
