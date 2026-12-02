@@ -6,6 +6,13 @@
 # Runtime data
 data/
 
+# Build artifacts
+/dist/
+
+# Web dependencies
+apps/web/node_modules/
+.wrangler/
+
 # OS and editor files
 .DS_Store
 .idea/

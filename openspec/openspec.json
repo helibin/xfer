@@ -6,6 +6,21 @@
       "name": "xfer-mvp-foundation",
       "created_at": "2026-11-19T06:49:02.703767",
       "status": "proposed"
+    },
+    {
+      "name": "xfer-qiniu-kodo",
+      "created_at": "2026-11-19T15:43:28.704650",
+      "status": "proposed"
+    },
+    {
+      "name": "xfer-compatible-workflows",
+      "created_at": "2026-11-19T17:37:43.861930",
+      "status": "proposed"
+    },
+    {
+      "name": "xfer-global-init",
+      "created_at": "2026-11-20T13:18:35.444300",
+      "status": "proposed"
     }
   ],
   "archived": []
