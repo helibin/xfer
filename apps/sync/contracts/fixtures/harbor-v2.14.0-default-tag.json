@@ -1,0 +1,26 @@
+{
+  "headers": {
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "type": "PUSH_ARTIFACT",
+    "occur_at": 1796169449,
+    "operator": "admin",
+    "event_data": {
+      "resources": [
+        {
+          "digest": "sha256:cc58b463f0e3772e56c92408102e282ed4bbcb88eeb40bf7cc9a2ff1cc713562",
+          "tag": "tagged",
+          "resource_url": "localhost:19884/library/webhook-probe:tagged"
+        }
+      ],
+      "repository": {
+        "date_created": 1796169449,
+        "name": "webhook-probe",
+        "namespace": "library",
+        "repo_full_name": "library/webhook-probe",
+        "repo_type": "public"
+      }
+    }
+  }
+}

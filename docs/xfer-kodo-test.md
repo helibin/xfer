@@ -23,7 +23,7 @@ storages:
 
 ```sh
 # 构建后，两端分别运行
-go build -o /tmp/xfer ./apps/xfer
+go build -o /tmp/xfer ./apps/relay
 /tmp/xfer doctor --non-interactive
 
 # 机器 A：选择小于 64 MiB 的文件及目录归档；创建全新的测试 key

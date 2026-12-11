@@ -1,0 +1,31 @@
+{
+  "headers": {
+    "Content-Type": "application/cloudevents+json"
+  },
+  "body": {
+    "specversion": "1.0",
+    "id": "1eac9085-60a3-4df3-ae7b-518f22d25c62",
+    "source": "/projects/1/webhook/policies/2",
+    "type": "harbor.artifact.pushed",
+    "datacontenttype": "application/json",
+    "time": "2026-12-01T23:57:29Z",
+    "data": {
+      "resources": [
+        {
+          "digest": "sha256:a969a4d9314952221fe8a4ce17730d45d2e11282291583c78ab0802c08b6cb3d",
+          "tag": "sha256:a969a4d9314952221fe8a4ce17730d45d2e11282291583c78ab0802c08b6cb3d",
+          "resource_url": "localhost:19884/library/webhook-probe@sha256:a969a4d9314952221fe8a4ce17730d45d2e11282291583c78ab0802c08b6cb3d"
+        }
+      ],
+      "repository": {
+        "date_created": 1796169449,
+        "name": "webhook-probe",
+        "namespace": "library",
+        "repo_full_name": "library/webhook-probe",
+        "repo_type": "public"
+      }
+    },
+    "operator": "admin",
+    "requestid": "0337d663-3be7-4781-a23e-07ef15b2029b"
+  }
+}

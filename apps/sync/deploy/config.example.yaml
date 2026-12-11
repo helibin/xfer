@@ -1,0 +1,88 @@
+CONFIG_VERSION: 1
+HTTP:
+  LISTEN: ":8080"
+  METRICS_TOKEN_ENV: METRICS_TOKEN
+  ADMIN_TOKEN_ENV: ADMIN_TOKEN
+  MAX_BODY_BYTES: 1048576
+  # Optional third-party clients; each permission covers this entire instance.
+  # API_CLIENTS:
+  #   - ID: nova-stack
+  #     TOKEN_ENV: NOVA_STACK_API_TOKEN
+  #     PERMISSIONS: ["tasks:read", "tasks:retry"]
+STORAGE:
+  PATH: /var/lib/registry-sync/queue.db
+WORKERS:
+  SYNC: 4
+  NOTIFY: 1
+  TASK_TIMEOUT: 30m
+  MAX_ATTEMPTS: 6
+  RETRY_BASE: 5s
+  RETRY_MAX: 15m
+RECONCILE:
+  ENABLED: false
+  INTERVAL: 10m
+SOURCES:
+  - ID: hub
+    REGISTRY: hub.example.invalid
+    USERNAME_ENV: HUB_USERNAME
+    PASSWORD_ENV: HUB_PASSWORD
+    WEBHOOK_TOKEN_ENV: HUB_TOKEN
+    PROVIDERS:
+      - TYPE: zot
+        EVENT_SOURCE: https://hub.example.invalid
+        EVENT_TYPE_PREFIX: zotregistry
+        # Optional override; omit to inherit HUB_TOKEN.
+        # WEBHOOK_TOKEN_ENV: ZOT_TOKEN
+      - TYPE: harbor
+        # WEBHOOK_TOKEN_ENV: HARBOR_TOKEN
+TARGETS:
+  - ID: acr
+    REGISTRY: registry.cn-hangzhou.aliyuncs.com
+    USERNAME_ENV: ACR_USERNAME
+    PASSWORD_ENV: ACR_PASSWORD
+  - ID: tcr
+    REGISTRY: tenant.tencentcloudcr.com
+    USERNAME_ENV: TCR_USERNAME
+    PASSWORD_ENV: TCR_PASSWORD
+CHANNELS:
+  - ID: releases
+    TYPE: feishu
+    STYLE: standard               # compact / standard / detailed
+    FORMAT: native                # native: Feishu card, DingTalk Markdown; text: plain text
+    LANGUAGE: zh-CN                # zh-CN / en-US
+    TIMEZONE: UTC                 # e.g. Asia/Shanghai; uses the bundled timezone database
+    # Optional registry page links in Feishu cards; no credentials, query or fragment.
+    # SOURCE_URLS: {hub: 'https://hub.example.invalid'}
+    # TARGET_URLS: {acr: 'https://cr.console.aliyun.com'}
+    # SIGNING_SECRET_ENV may be omitted when Feishu signature verification is disabled.
+    WEBHOOK_ENV: FEISHU_WEBHOOK_URL
+    SIGNING_SECRET_ENV: FEISHU_SIGNING_SECRET
+  - ID: operations
+    TYPE: dingtalk
+    WEBHOOK_ENV: DINGTALK_WEBHOOK_URL
+    SIGNING_SECRET_ENV: DINGTALK_SIGNING_SECRET
+POLICIES:
+  - ID: work
+    ENABLED: true
+    SOURCE: hub
+    REPOSITORIES: ["work/**"]
+    TAGS_INCLUDE: ["v*", "latest"]
+    TAGS_EXCLUDE: ["*-rc*", "*-dev*"]
+    DESTINATIONS:
+      - TARGET: acr
+        STRIP_PREFIX: "work/"
+        PREFIX: "company/"
+      - TARGET: tcr
+        STRIP_PREFIX: "work/"
+        PREFIX: "production/"
+    NOTIFY: [releases, operations]
+  - ID: public
+    ENABLED: true
+    SOURCE: hub
+    REPOSITORIES: ["public/**"]
+    TAGS_INCLUDE: ["*"]
+    DESTINATIONS:
+      - TARGET: acr
+        STRIP_PREFIX: "public/"
+        PREFIX: "public/"
+    NOTIFY: [releases]

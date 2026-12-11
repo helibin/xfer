@@ -1,53 +1,44 @@
-# Xfer 开发指南
+# Xfer 开发与发布
 
-## 仓库结构
+Relay 位于 `apps/relay`，使用根 Go module；Sync 位于 `apps/sync`，保留独立 Go module、VERSION 与 CHANGELOG；官网位于 `apps/web`。Relay 正式版本由根 VERSION 记录，四个平台共用同一源码 revision。
 
-```text
-apps/xfer/
-  main.go              CLI 入口
-  internal/            CLI、传输、Provider、任务状态、嵌入的 Shell 工作流及测试
-docs/                  使用、开发与验收文档
-openspec/              变更提案与任务记录
-Makefile               仓库级开发入口
-install.sh             从源码安装 xfer
-go.mod / go.sum        Go 模块及依赖锁定
-dist/                  本地构建产物，不纳入 Git
+```sh
+make check build
+make sync-setup sync-check sync-test-race sync-build
+npm --prefix apps/web ci --ignore-scripts
+make web-build
+make sync-image LOCAL_IMAGE=xfer-sync:1.3.2
+REGISTRY_SYNC_TEST_IMAGE=xfer-sync:1.3.2 make sync-test-container sync-test-notification
 ```
 
-应用各自放在 `apps/<name>/`；应用私有代码放在各自的 `internal/`，测试跟随实现。目前只有一个应用，使用根 Go 模块，不拆分模块或建立空的共享包。这里的 monorepo 指仓库级目录布局，不代表多 Go module；当前只有 `apps/xfer`。新应用需要时再添加 Make 目标。历史技术设计和 OpenSpec 按形成时的目录记录，当前构建路径以本页和 Makefile 为准。
+根 `make check` 包含格式、Shell 语法、Go vet、Relay 测试与隔离安装生命周期，不包含 Sync，也不证明真实云端连通。Sync 容器回归仅创建并清理自己的隔离容器、网络和卷；它验证本地 Registry 同步与 HTTPS 通知捕获，不发送真实群消息。
 
-## 开发命令
+## 正式制品
 
-| 命令 | 用途 |
-| --- | --- |
-| `make help` | 查看常用目标 |
-| `make build` | 构建 `dist/xfer` |
-| `make check` | Go 格式、Bash 语法、`go vet`、Go 测试 |
-| `make test` | 不使用测试结果缓存，重跑测试 |
-| `make fmt` | 格式化 Go 源文件 |
-| `make install` | 从源码安装到 `~/.local/bin`；可通过环境变量 `XFER_INSTALL_DIR` 指定路径 |
-| `make uninstall` | 仅删除对应安装目录中的 Xfer 二进制，保留配置和数据 |
-| `make installer-check` | 在隔离目录测试安装、升级、回退、卸载和异常保护 |
-| `make clean` | 只删除 `dist/xfer`，保留配置和数据 |
+从干净且已提交的 revision 打包，不覆盖已发布固定版本。Relay 版本由 VERSION 设置，归档内 `release.json` 与二进制 `version --json` 记录完整 commit、version、buildTime、OS 与架构。
 
-官网部署使用 Workers Static Assets：`make web-deploy` 会构建官网并运行 `wrangler deploy`。正式发布前设置 `XFER_RELEASE_BASE_URL=https://xfer.vlb.cn/releases`；部署需要本机 Wrangler OAuth 登录并具备 Workers 写权限。
-
-安装包需先在仓库根执行 `make web-release VERSION=0.1.0-preview.1`。默认只打包当前平台；产物及 SHA-256 放在 `dist/releases/<version>/` 与 `dist/releases/latest/`。`make web-build` 会把这些文件复制进 `apps/web/dist/releases/`。在 `make web-preview` 下可用本地安装命令验收。正式发布或后续更新官网前，须备齐并保留此前已发布的制品目录：Workers 静态部署以本次构建产物为准，不会保留缺失的包。
-
-不使用 Make 时：从仓库根运行 `go build -o ./dist/xfer ./apps/xfer`（先创建 `dist/`）、`go test ./...` 或 `bash install.sh`。
-
-官网安装脚本由 `make web-build` 生成到 `apps/web/dist/install.sh`。本地默认使用 `http://localhost:4173/releases`；正式构建显式设置：
-
-```bash
-XFER_RELEASE_BASE_URL=https://xfer.vlb.cn/releases make web-build
+```sh
+PLATFORMS="darwin/amd64 darwin/arm64 linux/amd64 linux/arm64" make web-release
+python3 .github/scripts/verify-relay.py "dist/releases/$(cat VERSION)" "$(cat VERSION)" "$(git rev-parse HEAD)"
+XFER_RELEASE_BASE_URL=https://xfer.vlb.cn/releases XFER_VERSION="$(cat VERSION)" make web-build
 ```
 
-发布目录需要提供以下制品：`<version>/xfer-<os>-<arch>.tar.gz` 和同名 `.sha256`。归档内必须包含可执行文件 `xfer`。
+固定归档与同名 SHA256 位于 `dist/releases/<version>/`；`latest/` 为安装兼容别名。安装脚本固定正式版本，单行入口是 `curl -fsSL https://xfer.vlb.cn/install.sh | sh`。安装失败保留原程序；缺 PATH 时只处理默认 Bash/Zsh 的普通启动文件，当前终端使用安装器打印的完整路径。未知 Shell、ZDOTDIR、自定义安装目录与符号链接配置由用户配置。
 
-## 怎么验收
+Sync 使用 Docker build context `apps/sync`。镜像 OCI labels 的 version 来自 `apps/sync/VERSION`，revision 来自当前完整 Git SHA。从该镜像执行 `docker save | gzip` 生成固定版本归档及 SHA256，官网提供可校验、可隔离运行的下载。Registry 发布是独立步骤：须先核对目标命名空间权限及标签不存在，发布后独立读取 digest，并检查匿名读取；不得为了发布改变访问策略。`make sync-release-image` 保留源项目的人工入口与稳定标签/alias 语义，默认目标仍是原 `public/registry-sync`，不会在 CI 中执行；发布 `public/xfer-sync` 时须明确选择目标路径，不能误用该入口或覆盖已有标签。
 
-1. 本地执行 `make check` 和 `make build`，确认都退出 `0`。用构建产物运行 `version`、`help`、`upload --help`、`download --help` 和 `harbor --help`。兼容工作流测试使用临时 `workflow.json` 与替身命令；Go Provider 使用独立的 `XFER_HOME/config.yaml`，不需要真实凭证。
-2. 在隔离的 `XFER_HOME` 下运行 `xfer init`，用方向键选择七牛，录入授权测试凭证、Bucket 和隔离前缀。机器 A 用 `xfer upload <文件>` 和 `xfer upload <目录>` 上传样本，机器 B 用 `xfer download prefix <测试对象前缀> <输出目录>` 下载；对照实际 key、文件 SHA-256 和目录内容。
-3. 在授权测试环境用 `xfer upload <测试镜像>`、`xfer download <测试镜像>` 和 `xfer harbor <测试镜像>` 走完整镜像链路。验收通过要求可读取旧格式镜像包及校验文件，归档可导入，且目标 Harbor 项目可看到预期镜像标签。不要使用生产凭证或共享前缀。
+## 官网部署与回滚
 
-[七牛 SDK 适配器验收指南](xfer-kodo-test.md)适用于独立的 `put/get` 路径，不替代上面的三个工作流验收。当前 Windows 原生验收暂缓，真实七牛和 Harbor 验收尚未完成。
+官网使用既有 Cloudflare Workers Static Assets，配置为 `apps/web/wrangler.jsonc`，目标 Worker 为 `xfer-web`，自定义域名为 `xfer.vlb.cn`。`make web-deploy` 使用已有授权账户的 Wrangler OAuth 执行构建与部署。部署前须保存活动 deployment ID、version ID，以及官网旧安装器和全部可下载旧固定版本的字节与 SHA256。
+
+Workers 静态部署只服务本次目录中的文件。每次从空构建目录开始，恢复已发布的旧固定版本归档，再加入当前正式版本、四平台包及校验、Sync 归档；不要部署测试日志、截图、配置或源码。先 dry-run，再部署并从公网复核中英文、桌面/390px、复制、HTTPS 安装、版本与 SHA256。失败时用已记录旧 version ID 执行 `wrangler rollback <version-id> --name xfer-web --yes`，确认旧入口恢复后继续修复。
+
+## 本地开发与功能边界
+
+`make web-dev` 或 `make web-preview` 提供本地页面；需要本地安装器时显式设置 `XFER_RELEASE_BASE_URL=http://127.0.0.1:<port>/releases`。正式文档与安装器使用 HTTPS 公网地址。
+
+SSH 使用密钥或已有 agent、已验证 known_hosts 和专用远端目录，不执行远端 Shell。上传文件以 SFTP hardlink 原子发布；服务器不支持扩展时保留对象并返回失败。恢复 `put --key` 在发布前重新核对路径、普通文件类型、大小与 SHA256，不自动删除或回退服务器数据。
+
+`xfer test` 为 15 秒只读探测：配置错误退出 2，网络、权限或超时退出 1，SIGINT 退出 130；JSON schemaVersion 1 保持不变。七牛限量列表不等于传输读写权限，SSH 目录检查不等于文件传输成功。Kodo 文件接收写入本地目录并拒绝覆盖，旧镜像/对象格式仍兼容。
+
+发布验收应区分交叉编译、原生执行、仿真、隔离 Registry 与真实 Provider；Go 测试和本地 Compose 成功不能替代真实云验收。

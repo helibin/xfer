@@ -8,9 +8,15 @@ data/
 
 # Build artifacts
 /dist/
+apps/sync/bin/
+apps/sync/artifacts/
+apps/sync/deploy/config.yaml
+**/__pycache__/
 
 # Web dependencies
 apps/web/node_modules/
+apps/web/dist/
+apps/web/evidence/
 .wrangler/
 
 # OS and editor files

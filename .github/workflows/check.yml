@@ -1,0 +1,91 @@
+name: verify
+on:
+  push:
+    paths: ['apps/**', 'Makefile', 'go.mod', 'go.sum', 'install.sh', '.github/**']
+  pull_request:
+    paths: ['apps/**', 'Makefile', 'go.mod', 'go.sum', 'install.sh', '.github/**']
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.4'
+          cache-dependency-path: |
+            go.sum
+            apps/sync/go.sum
+      - run: make check build sync-setup sync-check sync-test-race sync-build
+
+  web-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - run: npm ci --ignore-scripts
+        working-directory: apps/web
+      # The repository also tracks historical preview bundles; never upload them as CI output.
+      - run: |
+          rm -rf apps/web/dist
+          make web-build
+          test -s apps/web/dist/index.html
+          test -x apps/web/dist/install.sh
+          test -n "$(find apps/web/dist/assets -type f -name '*.js' -print -quit)"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: web-${{ github.sha }}
+          path: apps/web/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  relay-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: '1.27.4'
+          cache-dependency-path: go.sum
+      # This is an unpublished CI candidate, independent of stable VERSION and tag semantics.
+      - name: Package and verify the four supported Relay platforms
+        env:
+          VERSION: 0.0.0-ci.${{ github.sha }}
+          PLATFORMS: darwin/amd64 darwin/arm64 linux/amd64 linux/arm64
+        run: |
+          make web-release
+          python3 .github/scripts/verify-relay.py "dist/releases/$VERSION" "$VERSION" "$GITHUB_SHA"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: relay-${{ github.sha }}
+          path: dist/releases/0.0.0-ci.${{ github.sha }}/
+          if-no-files-found: error
+          retention-days: 7
+
+  sync-image:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      LOCAL_IMAGE: registry-sync:ci-${{ github.sha }}
+      REGISTRY_SYNC_TEST_IMAGE: registry-sync:ci-${{ github.sha }}
+      REVISION: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: make sync-image
+      - name: Verify image identity and runtime defaults
+        run: |
+          docker image inspect "$LOCAL_IMAGE" > "$RUNNER_TEMP/sync-image.json"
+          python3 .github/scripts/verify-sync.py "$RUNNER_TEMP/sync-image.json" "$GITHUB_SHA" "$(cat apps/sync/VERSION)"
+      - run: make sync-test-container sync-test-notification

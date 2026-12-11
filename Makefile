@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 
 GO ?= go
-APP := ./apps/xfer
+APP := ./apps/relay
 BIN := dist/xfer
 
 .PHONY: help build install uninstall installer-check test vet fmt fmt-check shell-check check clean web-install web-dev web-build web-preview web-deploy web-release
@@ -14,6 +14,8 @@ help:
 		'make test        Run Go tests' \
 		'make fmt         Format Go code' \
 		'make web-build    Build apps/web' \
+		'make sync-check   Check the independent apps/sync module' \
+		'make sync-image   Build the local registry-sync OCI image' \
 		'make web-release VERSION=<version>  Package the current CLI platform locally' \
 		'make clean       Remove dist/xfer'
 
@@ -34,14 +36,14 @@ vet:
 	$(GO) vet ./...
 
 fmt:
-	gofmt -w apps/xfer
+	gofmt -w apps/relay
 
 fmt-check:
-	@files=$$(gofmt -l apps/xfer) || exit 1; \
+	@files=$$(gofmt -l apps/relay) || exit 1; \
 		if [ -n "$$files" ]; then printf '%s\n' "$$files"; exit 1; fi
 
 shell-check:
-	@set -e; for script in install.sh apps/xfer/internal/workflows/*.sh; do bash -n "$$script"; done
+	@set -e; for script in install.sh apps/relay/internal/workflows/*.sh; do bash -n "$$script"; done
 	@set -e; for script in apps/web/public/install.sh apps/web/scripts/*.sh; do sh -n "$$script"; done
 
 installer-check:
@@ -58,6 +60,7 @@ web-dev:
 web-build:
 	$(MAKE) -C apps/web build
 
+VERSION ?= $(shell cat VERSION)
 export VERSION
 web-release:
 	GO="$(GO)" sh apps/web/scripts/package-release.sh
@@ -70,3 +73,13 @@ web-deploy:
 
 clean:
 	$(RM) $(BIN)
+
+.PHONY: sync-setup sync-check sync-build sync-test-race sync-test-e2e sync-image sync-test-container sync-test-notification sync-release-image
+sync-setup sync-check sync-build sync-test-race sync-test-e2e sync-image sync-release-image:
+	$(MAKE) -C apps/sync $(patsubst sync-%,%,$@)
+
+sync-test-container:
+	cd apps/sync && python3 tests/e2e/container.py
+
+sync-test-notification:
+	cd apps/sync && REGISTRY_SYNC_TEST_REVISION="$${REGISTRY_SYNC_TEST_REVISION:-$$(git rev-parse HEAD)}" python3 tests/e2e/notification_card.py

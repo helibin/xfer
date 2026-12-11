@@ -1,0 +1,22 @@
+{
+  "headers": {
+    "Ce-Id": "42ba68c9-b2b7-421b-8005-d538f0a51624",
+    "Ce-Source": "https://registry-sync-fixture.example",
+    "Ce-Specversion": "1.0",
+    "Ce-Time": "2026-11-29T10:37:34.747269147Z",
+    "Ce-Type": "zotregistry.image.updated",
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "digest": "sha256:dff9de10919148711140d349bf03f1a99eb06f94b03e51715ccebfa7cdc518e2",
+    "manifest": "{\"schemaVersion\":2,\"mediaType\":\"application/vnd.oci.image.index.v1+json\",\"manifests\":[]}",
+    "mediaType": "application/vnd.oci.image.index.v1+json",
+    "name": "space/probe",
+    "reference": "latest",
+    "request": {
+      "addr": "192.168.215.1:35108",
+      "method": "PUT",
+      "useragent": "Python-urllib/3.12"
+    }
+  }
+}

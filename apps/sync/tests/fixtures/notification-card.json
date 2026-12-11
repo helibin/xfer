@@ -1,0 +1,242 @@
+{
+  "card": {
+    "config": {
+      "wide_screen_mode": true
+    },
+    "elements": [
+      {
+        "tag": "div",
+        "text": {
+          "content": "REGISTRY SYNC\n**work/registry-sync-smoke**\nsync-test-notification-card · 测试标签",
+          "tag": "lark_md"
+        }
+      },
+      {
+        "background_style": "default",
+        "columns": [
+          {
+            "elements": [
+              {
+                "content": "源仓库\nhub\nsource-zot:5000",
+                "tag": "markdown"
+              }
+            ],
+            "tag": "column",
+            "vertical_align": "center",
+            "weight": 1,
+            "width": "weighted"
+          },
+          {
+            "elements": [
+              {
+                "content": "总耗时\n**1ms**",
+                "tag": "markdown",
+                "text_align": "right"
+              }
+            ],
+            "tag": "column",
+            "vertical_align": "center",
+            "weight": 1,
+            "width": "weighted"
+          }
+        ],
+        "flex_mode": "none",
+        "tag": "column_set"
+      },
+      {
+        "tag": "hr"
+      },
+      {
+        "tag": "div",
+        "text": {
+          "content": "**同步结果**",
+          "tag": "lark_md"
+        }
+      },
+      {
+        "background_style": "default",
+        "columns": [
+          {
+            "elements": [
+              {
+                "content": "✅ **ACR** · 成功\ntarget-a:5000/work/registry-sync-smoke:sync-test-notification-card",
+                "tag": "markdown"
+              }
+            ],
+            "tag": "column",
+            "vertical_align": "center",
+            "weight": 4,
+            "width": "weighted"
+          },
+          {
+            "elements": [
+              {
+                "content": "1ms",
+                "tag": "markdown",
+                "text_align": "right"
+              }
+            ],
+            "tag": "column",
+            "vertical_align": "center",
+            "weight": 1,
+            "width": "weighted"
+          }
+        ],
+        "flex_mode": "none",
+        "tag": "column_set"
+      },
+      {
+        "background_style": "default",
+        "columns": [
+          {
+            "elements": [
+              {
+                "content": "✅ **TCR** · 成功\ntarget-b:5000/work/registry-sync-smoke:sync-test-notification-card",
+                "tag": "markdown"
+              }
+            ],
+            "tag": "column",
+            "vertical_align": "center",
+            "weight": 4,
+            "width": "weighted"
+          },
+          {
+            "elements": [
+              {
+                "content": "1ms",
+                "tag": "markdown",
+                "text_align": "right"
+              }
+            ],
+            "tag": "column",
+            "vertical_align": "center",
+            "weight": 1,
+            "width": "weighted"
+          }
+        ],
+        "flex_mode": "none",
+        "tag": "column_set"
+      },
+      {
+        "tag": "hr"
+      },
+      {
+        "background_style": "default",
+        "columns": [
+          {
+            "elements": [
+              {
+                "content": "Digest",
+                "tag": "markdown"
+              }
+            ],
+            "tag": "column",
+            "vertical_align": "center",
+            "width": "auto"
+          },
+          {
+            "elements": [
+              {
+                "content": "sha256:aaaaaa…aaaaaa",
+                "tag": "markdown",
+                "text_align": "right"
+              }
+            ],
+            "tag": "column",
+            "vertical_align": "center",
+            "weight": 1,
+            "width": "weighted"
+          }
+        ],
+        "flex_mode": "none",
+        "tag": "column_set"
+      },
+      {
+        "background_style": "default",
+        "columns": [
+          {
+            "elements": [
+              {
+                "content": "同步批次 #19",
+                "tag": "markdown"
+              }
+            ],
+            "tag": "column",
+            "vertical_align": "center",
+            "weight": 1,
+            "width": "weighted"
+          },
+          {
+            "elements": [
+              {
+                "content": "2026-01-01 00:00:00 (Asia/Taipei)",
+                "tag": "markdown",
+                "text_align": "right"
+              }
+            ],
+            "tag": "column",
+            "vertical_align": "center",
+            "weight": 2,
+            "width": "weighted"
+          }
+        ],
+        "flex_mode": "none",
+        "tag": "column_set"
+      },
+      {
+        "columns": [
+          {
+            "elements": [
+              {
+                "content": "完整摘要（见下方）",
+                "tag": "markdown",
+                "text_align": "left"
+              }
+            ],
+            "tag": "column",
+            "vertical_align": "center",
+            "weight": 1,
+            "width": "weighted"
+          },
+          {
+            "elements": [
+              {
+                "content": "[查看镜像源仓库]($source_registry)",
+                "href": {
+                  "source_registry": {
+                    "url": "https://hub.example.invalid"
+                  }
+                },
+                "tag": "markdown",
+                "text_align": "right"
+              }
+            ],
+            "tag": "column",
+            "vertical_align": "center",
+            "weight": 1,
+            "width": "weighted"
+          }
+        ],
+        "flex_mode": "none",
+        "tag": "column_set"
+      },
+      {
+        "elements": [
+          {
+            "content": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "tag": "plain_text"
+          }
+        ],
+        "tag": "note"
+      }
+    ],
+    "header": {
+      "template": "green",
+      "title": {
+        "content": "✅ 镜像同步成功 · 2/2",
+        "tag": "plain_text"
+      }
+    }
+  },
+  "msg_type": "interactive"
+}

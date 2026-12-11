@@ -1,0 +1,41 @@
+# Place this file at ./compose.yaml alongside the existing Zot files.
+services:
+  zot:
+    image: ghcr.io/project-zot/zot:v2.1.23
+    container_name: zot
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5016:5000"
+    volumes:
+      - ./config.json:/etc/zot/config.json:ro
+      - ./data:/var/lib/registry
+      - ./auth/htpasswd:/etc/zot/htpasswd:ro
+
+  registry-sync:
+    image: ${REGISTRY_SYNC_IMAGE:?Set REGISTRY_SYNC_IMAGE to a verified image}
+    command: [serve]
+    user: "0:0"
+    restart: unless-stopped
+    stop_grace_period: 20s
+    # Pass HUB_USERNAME/HUB_PASSWORD/HUB_TOKEN and any explicit provider token overrides.
+    env_file:
+      - ./registry-sync/.env
+    environment:
+      REGISTRY_SYNC_CONFIG: /etc/registry-sync/config.yaml
+    volumes:
+      - ./registry-sync/config.yaml:/etc/registry-sync/config.yaml:ro
+      - ./registry-sync/data:/var/lib/registry-sync
+    ports:
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=32m
+    cap_drop: [ALL]
+    # Existing root/65532 bind directories work without changing their ownership.
+    cap_add: [DAC_OVERRIDE]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: [CMD, /registry-sync, healthcheck]
+      interval: 15s
+      timeout: 5s
+      retries: 3

@@ -1,0 +1,302 @@
+openapi: 3.1.0
+info:
+  title: Registry Sync
+  version: 1.1.0
+  description: |
+    Authenticated third-party API. Client permissions apply to the entire instance,
+    including all repository metadata. tasks:read and tasks:retry are independent.
+    The administrator token has both permissions. API responses use Cache-Control: no-store
+    and a server-generated X-Request-ID for log correlation. Serve public traffic over HTTPS.
+    Unknown, duplicate or empty query parameters are rejected. Clients must ignore unknown response fields.
+    In the local 1.3.2 candidate, omitted HTTP.ADMIN_TOKEN_ENV disables the administrator
+    identity. Batch routes are absent (plain-text HTTP 404) unless an administrator or
+    scoped API_CLIENTS are explicitly configured. Scoped client permissions remain unchanged.
+    Omitted HTTP.METRICS_TOKEN_ENV makes /metrics absent (plain-text HTTP 404).
+paths:
+  /v1/events/zot/{sourceID}:
+    post:
+      operationId: receiveZotEvent
+      summary: Submit an authenticated Zot event
+      description: The logical source must enable the zot provider (PROVIDERS or legacy TYPE). The effective provider bearer token and CloudEvents source must match. Provider WEBHOOK_TOKEN_ENV overrides the source default reference; an omitted override inherits it. For application/json, all four Ce-* headers are required. For application/cloudevents+json, send the attributes in the body. Any mirrored Ce-* headers must match the body. Only configured image.updated events are persisted. A tag reference requests observation of that tag only. A digest reference requests repository reconciliation when RECONCILE.ENABLED is true; otherwise it is persisted and ignored because it does not identify a tag.
+      security: [{sourceBearer: []}]
+      parameters:
+        - {name: sourceID, in: path, required: true, schema: {type: string}}
+        - {name: Ce-Specversion, in: header, schema: {const: '1.0'}}
+        - {name: Ce-Id, in: header, schema: {type: string, minLength: 1, maxLength: 256}}
+        - {name: Ce-Source, in: header, schema: {type: string, format: uri-reference}}
+        - {name: Ce-Type, in: header, schema: {type: string, minLength: 1}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, description: Data for an image.updated event must satisfy ZotImage.}
+          application/cloudevents+json:
+            schema:
+              type: object
+              required: [specversion, id, source, type]
+              properties:
+                specversion: {const: '1.0'}
+                id: {type: string, minLength: 1, maxLength: 256}
+                source: {type: string, format: uri-reference}
+                type: {type: string, minLength: 1}
+                datacontenttype: {type: string, description: If supplied, the media type must be application/json.}
+                data: {description: For image.updated, the object must satisfy ZotImage.}
+              not: {required: [data_base64]}
+      responses:
+        '200': {description: duplicate or ignored, content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}}
+        '202': {description: accepted and durably stored, content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {description: The source and event ID already exist with a different normalized payload., content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}}
+        '413': {description: Request exceeds configured body limit., content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/events/harbor/{sourceID}:
+    post:
+      operationId: receiveHarborEvent
+      summary: Submit an authenticated Harbor webhook
+      description: |
+        Requires a logical source enabling the harbor provider (PROVIDERS or legacy TYPE).
+        Provider WEBHOOK_TOKEN_ENV overrides the source default reference; an omitted override inherits it.
+        Send exactly one Authorization header containing the effective provider token or Bearer followed by it. Structured CloudEvents
+        use the source attribute from the JSON body for deduplication. Authentication is bound to
+        the configured source ID and token. Other event types are ignored with HTTP 200.
+        All push resources are validated before submission. Each is stored independently. If any
+        resource conflicts the response is 409, otherwise a storage failure yields 503. Replay the
+        same request after a storage failure. Previously persisted resources are deduplicated.
+        A missing, empty or digest-valued tag requests repository reconciliation when enabled and
+        is persisted and ignored otherwise. Registry connections use only configured endpoints.
+      security: [{sourceBearer: []}, {sourceRawToken: []}]
+      parameters:
+        - {name: sourceID, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/HarborDefaultEvent'}
+          application/cloudevents+json:
+            schema: {$ref: '#/components/schemas/HarborCloudEvent'}
+      responses:
+        '200': {description: Ignored event type or all resources were duplicates., content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}}
+        '202': {description: At least one resource accepted and durably stored., content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}}
+        '400': {description: Invalid request. A digest-valued tag must equal the digest of the same resource., content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {description: Unknown source ID or a source type other than Harbor., content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}}
+        '409': {description: At least one resource ID already exists with a different normalized payload., content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}}
+        '413': {description: Request exceeds configured body limit., content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/batches:
+    get:
+      operationId: listBatches
+      summary: List synchronization batches and destination results
+      description: Requires tasks:read or the administrator token. Exact filters are ANDed; target matches any task while the returned tasks include all destinations. IDs descend; follow next_before_id as before_id until the cursor is absent. Omit unused filters. No total count or snapshot isolation across pages.
+      security: [{clientBearer: []}, {adminBearer: []}]
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 20}}
+        - {name: before_id, in: query, schema: {type: integer, format: int64, minimum: 1}}
+        - {name: source, in: query, schema: {type: string, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$'}}
+        - {name: target, in: query, schema: {type: string, pattern: '^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$'}}
+        - {name: repository, in: query, description: Exact source repository without registry host., schema: {type: string, maxLength: 255, minLength: 1}}
+        - {name: tag, in: query, schema: {type: string, maxLength: 128, minLength: 1}}
+        - {name: state, in: query, schema: {$ref: '#/components/schemas/BatchState'}}
+      responses:
+        '200':
+          description: A bounded page, possibly empty.
+          content: {application/json: {schema: {$ref: '#/components/schemas/BatchPage'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/batches/{id}:
+    get:
+      operationId: getBatch
+      summary: Get a synchronization batch
+      description: Requires tasks:read or the administrator token. Query parameters are not accepted. Historical results are immutable; retry links identify the new batch, whose state must be queried separately.
+      security: [{clientBearer: []}, {adminBearer: []}]
+      parameters:
+        - {$ref: '#/components/parameters/BatchID'}
+      responses:
+        '200': {description: Batch and its destination tasks., content: {application/json: {schema: {$ref: '#/components/schemas/Batch'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/batches/{id}/retry:
+    post:
+      operationId: retryBatch
+      summary: Retry unresolved failed destinations in a new batch
+      description: |
+        Requires tasks:retry or the administrator token. Send no query or body.
+        Only terminal failed/partial_failed batches are eligible. Retry copies only failed
+        destinations whose latest task is still the original failure, and that remain
+        authorized by the current policy and destination ownership. It preserves all history.
+        Source digest, generation and policy revision must still match. An active batch for
+        the same source/tag prevents a new retry. The failed batch must have finished at least
+        five seconds ago; this bounds repeated failed rounds without changing worker budgets.
+        One direct retry child per original batch provides durable idempotency: repeated or
+        concurrent requests return that same child even after it finishes or the source changes.
+        To retry a failed child, use the child ID. Retrying does not enable automatic reconciliation.
+        A newly observed source change is recorded through normal observation and can queue its
+        current version; the stale retry is rejected. Publish uncertainty protection is preserved.
+        Success returns only the child batch ID, never repository metadata.
+        Remote verification is bounded to 25 seconds. A timeout or disconnected response
+        may occur after commit: replay the same parent ID.
+      security: [{clientBearer: []}, {adminBearer: []}]
+      parameters:
+        - {$ref: '#/components/parameters/BatchID'}
+      responses:
+        '200': {description: Existing direct retry child returned; no duplicate created., content: {application/json: {schema: {$ref: '#/components/schemas/RetryResult'}}}}
+        '202': {description: Retry batch durably queued. This does not mean synchronization succeeded., content: {application/json: {schema: {$ref: '#/components/schemas/RetryResult'}}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: batch_not_retryable (nonfailure, superseded tasks, ownership conflict or active batch), source_changed or policy_changed. No stale retry is queued.
+          content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}
+        '429':
+          description: retry_too_soon. Wait at least Retry-After seconds and retry the same ID.
+          headers: {Retry-After: {schema: {type: integer, minimum: 1}, description: Delay in seconds.}}
+          content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}
+        '503':
+          description: source_unavailable or storage_unavailable. Retry the same ID after recovery.
+          content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}
+  /health/live:
+    get:
+      operationId: liveness
+      responses:
+        '200': {description: Process is live., content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}}
+  /health/ready:
+    get:
+      operationId: readiness
+      responses:
+        '200': {description: Storage and scheduler are ready., content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /metrics:
+    get:
+      operationId: getMetrics
+      security: [{metricsBearer: []}]
+      responses:
+        '200': {description: Prometheus exposition., content: {text/plain: {schema: {type: string}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+components:
+  parameters:
+    BatchID: {name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+  securitySchemes:
+    clientBearer: {type: http, scheme: bearer, description: Independent API client token; tasks:read or tasks:retry permission as specified per operation.}
+    sourceBearer: {type: http, scheme: bearer, description: Source specific webhook token.}
+    sourceRawToken: {type: apiKey, in: header, name: Authorization, description: Source specific webhook token without an authentication scheme.}
+    adminBearer: {type: http, scheme: bearer}
+    metricsBearer: {type: http, scheme: bearer}
+  responses:
+    BadRequest: {description: Invalid request., content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}}
+    Unauthorized: {description: Missing or invalid credentials., content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}}
+    Forbidden: {description: Authenticated API client lacks the required permission., content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}}
+    NotFound: {description: Unconfigured source or missing batch; disabled optional routes return plain-text HTTP 404., content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}, text/plain: {schema: {type: string}}}}
+    Unavailable: {description: Backend unavailable or service not ready., content: {application/json: {schema: {$ref: '#/components/schemas/Status'}}}}
+  schemas:
+    Status:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string}
+    ZotImage:
+      type: object
+      required: [name, reference, digest, mediaType]
+      properties:
+        name: {type: string, maxLength: 255, pattern: '^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*)*$'}
+        reference: {type: string, pattern: '^(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}|sha256:[0-9a-f]{64})$'}
+        digest: {type: string, pattern: '^sha256:[0-9a-f]{64}$'}
+        mediaType:
+          enum: [application/vnd.oci.image.manifest.v1+json, application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json]
+        manifest: {type: string, description: Zot serializes this as a JSON string.}
+    HarborDefaultEvent:
+      type: object
+      required: [type, occur_at]
+      properties:
+        type: {type: string, minLength: 1}
+        occur_at: {type: integer, format: int64, description: Unix timestamp in seconds.}
+        operator: {type: string}
+        event_data: {type: object}
+      if: {properties: {type: {const: PUSH_ARTIFACT}}}
+      then:
+        required: [event_data]
+        properties: {event_data: {$ref: '#/components/schemas/HarborPushData'}}
+    HarborCloudEvent:
+      type: object
+      required: [specversion, id, source, type]
+      properties:
+        specversion: {const: '1.0'}
+        id: {type: string, minLength: 1, maxLength: 256}
+        source: {type: string, minLength: 1, format: uri-reference}
+        type: {type: string, minLength: 1}
+        data: {}
+      not: {required: [data_base64]}
+      if: {properties: {type: {const: harbor.artifact.pushed}}}
+      then:
+        required: [data]
+        properties: {data: {$ref: '#/components/schemas/HarborPushData'}}
+    HarborPushData:
+      type: object
+      required: [repository, resources]
+      properties:
+        repository:
+          type: object
+          required: [name, namespace, repo_full_name]
+          properties:
+            name: {type: string, minLength: 1}
+            namespace: {type: string, minLength: 1}
+            repo_full_name: {type: string, maxLength: 255, description: OCI repository name equal to namespace followed by a slash and name.}
+        resources:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [digest]
+            properties:
+              digest: {type: string, pattern: '^sha256:[0-9a-f]{64}$'}
+              tag: {type: string, pattern: '^(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}|sha256:[0-9a-f]{64})?$', description: A tag in SHA-256 digest form must equal the digest field of the same resource.}
+              resource_url: {type: string, description: Harbor metadata ignored by Registry Sync.}
+    Batch:
+      type: object
+      required: [id, source, repository, tag, digest, state, tasks, created_at]
+      properties:
+        id: {type: integer, format: int64}
+        source: {type: string}
+        repository: {type: string}
+        tag: {type: string}
+        digest: {type: string}
+        state: {$ref: '#/components/schemas/BatchState'}
+        created_at: {type: string, format: date-time, description: RFC 3339 UTC.}
+        finished_at: {type: string, format: date-time, description: Absent until terminal.}
+        retry_of: {type: integer, format: int64, description: Parent batch ID for a manual retry; absent for other batches.}
+        retry_batch_id: {type: integer, format: int64, description: Direct manual retry child ID; absent if none.}
+        tasks: {type: array, items: {$ref: '#/components/schemas/Task'}}
+    BatchState:
+      type: string
+      enum: [pending, running, succeeded, partial_failed, failed, superseded, canceled]
+    BatchPage:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, maxItems: 100, items: {$ref: '#/components/schemas/Batch'}}
+        next_before_id: {type: integer, format: int64, minimum: 1, description: Pass as before_id for the next page; absent on the final page.}
+    RetryResult:
+      type: object
+      required: [batch_id, created]
+      properties:
+        batch_id: {type: integer, format: int64, minimum: 1, description: Child batch ID; query its details using tasks:read.}
+        created: {type: boolean, description: True only for the request that queued this child.}
+    Task:
+      type: object
+      required: [id, target, repository, state, attempts]
+      properties:
+        id: {type: integer, format: int64}
+        target: {type: string}
+        repository: {type: string}
+        state: {type: string}
+        error: {type: string, description: Stable error category.}
+        attempts: {type: integer, minimum: 0}

@@ -2,9 +2,11 @@
 set -eu
 
 DEFAULT_RELEASE_BASE_URL="http://localhost:4173/releases"
+DEFAULT_VERSION="0.2.0"
 RELEASE_BASE_URL="${XFER_RELEASE_BASE_URL:-$DEFAULT_RELEASE_BASE_URL}"
-VERSION="${XFER_VERSION:-latest}"
+VERSION="${XFER_VERSION:-$DEFAULT_VERSION}"
 INSTALL_DIR="${XFER_INSTALL_DIR:-$HOME/.local/bin}"
+requested_install_dir="$INSTALL_DIR"
 
 fail() {
   printf 'xfer install: %s\n' "$*" >&2
@@ -14,7 +16,7 @@ fail() {
 is_xfer() {
   # Match Go's embedded main package path without running an existing executable.
   [ -f "$1" ] && [ -x "$1" ] && [ ! -L "$1" ] &&
-    LC_ALL=C grep -aEq 'path[[:blank:]]+github\.com/qiniu-kit/xfer/(apps/xfer|cmd/xfer)$' "$1"
+    LC_ALL=C grep -aEq 'path[[:blank:]]+github\.com/qiniu-kit/xfer/(apps/relay|apps/xfer|cmd/xfer)$' "$1"
 }
 
 destination="$INSTALL_DIR/xfer"
@@ -37,7 +39,7 @@ case "${1:-}" in
     fi
     exit 0 ;;
   --from-source)
-    [ "$#" -eq 2 ] && [ -d "$2/apps/xfer" ] || fail "use the repository install.sh for source builds"
+    [ "$#" -eq 2 ] && [ -d "$2/apps/relay" ] || fail "use the repository install.sh for source builds"
     source_dir="$2" ;;
   --help|-h)
     printf 'Usage: install.sh [--uninstall]\nXFER_INSTALL_DIR sets the bin directory; XFER_VERSION selects a release.\n'
@@ -94,7 +96,7 @@ INSTALL_DIR="$(cd "$INSTALL_DIR" && pwd -P)"
 destination="$INSTALL_DIR/xfer"
 staged="$(mktemp "$INSTALL_DIR/.xfer-install.XXXXXX")"
 if [ -n "$source_dir" ]; then
-  (cd "$source_dir" && "${GO:-go}" build -o "$staged" ./apps/xfer) || fail "source build failed"
+  (cd "$source_dir" && "${GO:-go}" build -o "$staged" ./apps/relay) || fail "source build failed"
 else
   tar -xOzf "$tmp/$archive" xfer > "$staged" || fail "release archive does not contain xfer"
 fi
@@ -114,12 +116,54 @@ fi
 check_destination
 if [ -f "$destination" ] && cmp -s "$staged" "$destination"; then
   printf 'already installed at %s (%s)\n' "$destination" "$version_output"
-  exit 0
+else
+  action=installed
+  if [ -f "$destination" ]; then action=updated; fi
+  mv -f "$staged" "$destination"
+  printf '%s %s (%s)\n' "$action" "$destination" "$version_output"
 fi
-action=installed
-if [ -f "$destination" ]; then action=updated; fi
-mv -f "$staged" "$destination"
-printf '%s %s (%s)\n' "$action" "$destination" "$version_output"
-if [ "$action" = installed ]; then
-  printf 'add %s to PATH if needed, then run: xfer init\n' "$INSTALL_DIR"
-fi
+case ":$PATH:" in
+  *":$INSTALL_DIR:"*|*":$requested_install_dir:"*) printf 'Run: xfer init\n' ;;
+  *)
+    # A child process cannot change its parent PATH. Only known default shell files
+    # receive an idempotent line; custom bin directories and other shells stay manual.
+    profile=''
+    login_profile=''
+    if [ "$requested_install_dir" = "$HOME/.local/bin" ]; then
+      case "${SHELL:-}" in
+        */zsh) if [ -z "${ZDOTDIR:-}" ]; then profile="$HOME/.zshrc"; fi ;;
+        */bash)
+          profile="$HOME/.bashrc"
+          login_profile="$HOME/.bash_profile"
+          # Bash login shells read only the first existing file in this order.
+          for candidate in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+            if [ -e "$candidate" ] || [ -L "$candidate" ]; then login_profile="$candidate"; break; fi
+          done
+          ;;
+      esac
+    fi
+    line='export PATH="$HOME/.local/bin:$PATH" # xfer installer'
+    path_saved=0
+    path_complete=1
+    for startup in "$profile" "$login_profile"; do
+      [ -n "$startup" ] || continue
+      if [ ! -L "$startup" ] && { [ ! -e "$startup" ] || [ -f "$startup" ]; }; then
+        if ! grep -Fqx "$line" "$startup" 2>/dev/null; then
+          if ! printf '\n%s\n' "$line" >> "$startup"; then path_complete=0; continue; fi
+        fi
+        path_saved=1
+        printf 'PATH saved in %s\n' "$startup"
+      else
+        path_complete=0
+      fi
+    done
+    if [ "$path_saved" = 1 ] && [ "$path_complete" = 1 ]; then
+      printf 'Open a new interactive shell to use xfer. This terminal is unchanged.\n'
+    elif [ "$path_saved" = 1 ]; then
+      printf 'Some PATH configuration was saved; finish configuring your shell manually. This terminal is unchanged.\n'
+    else
+      printf 'PATH is missing %s; add it to your shell startup configuration. No shell file was changed.\n' "$INSTALL_DIR"
+    fi
+    printf 'Use now without restarting: "%s/xfer" init\n' "$INSTALL_DIR"
+    ;;
+esac

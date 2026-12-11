@@ -1,0 +1,9 @@
+.git
+.aistd
+**/.env*
+**/*.db*
+artifacts
+bin
+deploy/secrets
+deploy/config.yaml
+**/__pycache__
