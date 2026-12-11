@@ -11,10 +11,10 @@ import tempfile
 
 directory, version, commit = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
 machines = {
-    "darwin-amd64": "Mach-O 64-bit executable x86_64",
-    "darwin-arm64": "Mach-O 64-bit executable arm64",
-    "linux-amd64": "ELF 64-bit LSB executable, x86-64",
-    "linux-arm64": "ELF 64-bit LSB executable, ARM aarch64",
+    "darwin-amd64": ("Mach-O 64-bit", "executable", "x86_64"),
+    "darwin-arm64": ("Mach-O 64-bit", "executable", "arm64"),
+    "linux-amd64": ("ELF 64-bit LSB executable, x86-64",),
+    "linux-arm64": ("ELF 64-bit LSB executable, ARM aarch64",),
 }
 archives = {f"xfer-{target}.tar.gz" for target in machines}
 assert {p.name for p in directory.iterdir()} == archives | {p + ".sha256" for p in archives}
@@ -36,7 +36,7 @@ with tempfile.TemporaryDirectory(prefix="xfer-ci-verify-") as tmp:
             binary.write_bytes(bundle.extractfile("xfer").read())
             binary.chmod(0o755)
         description = subprocess.check_output(["file", str(binary)], text=True).strip()
-        assert machine in description, description
+        assert all(part in description for part in machine), description
         info = subprocess.check_output(["go", "version", "-m", str(binary)], text=True)
         assert f"GOOS={metadata['os']}" in info and f"GOARCH={metadata['arch']}" in info, info
         assert "CGO_ENABLED=0" in info, info

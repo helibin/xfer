@@ -429,6 +429,9 @@ POLICIES:
     copied = backup_dir / "backup.db"
     mode = oct(stat.S_IMODE(copied.stat().st_mode))
     assert mode == "0o600", mode
+    # Native Linux keeps the container UID on bind files; Docker copies for the host user.
+    copied = WORK / "backup-inspect.db"
+    run(["docker", "cp", backup_container + ":/backup/backup.db", str(copied)])
     import sqlite3
     with sqlite3.connect(copied) as db:
         integrity = db.execute("PRAGMA integrity_check").fetchone()[0]
